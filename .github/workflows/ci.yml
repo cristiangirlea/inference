@@ -10,19 +10,81 @@ permissions:
   contents: read
 
 jobs:
-  check:
-    # A public repository: GitHub's hosted runners, never the owner's machines.
+  changes:
+    # A change to documentation Markdown alone builds and tests nothing; anything unclear counts as code.
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          # Documentation is top-level and docs/ Markdown; no code or test reads any of it.
+          # --no-renames shows both sides of a rename; -z keeps every name unquoted and whole.
+          code=true
+          case "$EVENT" in
+            pull_request) range="$BASE...$HEAD" ;;
+            push) range="$BEFORE..$AFTER" ;;
+            *) range="" ;;
+          esac
+          list="$RUNNER_TEMP/changed"
+          if [ -n "$range" ] && git -c core.quotePath=false diff --no-renames --name-only -z "$range" > "$list" && [ -s "$list" ]; then
+            code=false
+            while IFS= read -r -d '' f; do
+              case "$f" in
+                */*) case "$f" in
+                       docs/*.md) ;;
+                       *) code=true ;;
+                     esac ;;
+                *.md) ;;
+                *) code=true ;;
+              esac
+            done < "$list"
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "changes beyond documentation Markdown: $code"
+
+  check:
+    needs: changes
+    # always(): if the changes job fails, this required check fails rather than goes missing.
+    if: ${{ always() }}
+    # A public repository: GitHub's hosted runners, never the owner's machines.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: the changes job decided
+        if: needs.changes.result != 'success' || (needs.changes.outputs.code != 'true' && needs.changes.outputs.code != 'false')
+        env:
+          RESULT: ${{ needs.changes.result }}
+        run: |
+          echo "The changes job did not decide (result: $RESULT); failing closed."
+          exit 1
+      - name: documentation only, nothing to build or test
+        if: needs.changes.outputs.code == 'false'
+        run: echo "This change touches only documentation Markdown; the build and tests are skipped."
+      # Checked out for documentation too: the whitespace check covers Markdown.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
+        if: needs.changes.outputs.code == 'true'
         with:
           python-version: '3.13'
       - run: bash -n scripts/serve.sh
+        if: needs.changes.outputs.code == 'true'
       - run: python -m py_compile scripts/throughput.py
+        if: needs.changes.outputs.code == 'true'
       - name: whitespace
         if: github.event_name == 'pull_request'
-        run: git diff --check "origin/${{ github.base_ref }}...HEAD"
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: git diff --check "origin/$BASE_REF...HEAD"
