@@ -20,11 +20,12 @@ Options: --url (default $LLM_URL, else http://127.0.0.1:8081), --slot N (default
 $SLOT_DIR, so it runs where that folder is), tokenizes the prompt as /completion does, and restores
 the longest file whose tokens all begin the prompt's. Exit 3 when none does. Keep one model's files
 per folder: a file from another model with the same tokenizer could match and restore wrongly.
-route embeds the task (its first piece of about 1,500 characters) on an embedding server (--embed-url, default $EMBED_URL, else
-http://127.0.0.1:8082; llama-server --embeddings), picks the described prefix closest to it (the
-best cosine over the embeddings warm --describe kept: the description and the prefix text in
-pieces of about 1,500 characters; at least --min-similarity), restores it, and writes the prompt
-to send: the
+route embeds the task (its first piece of about 1,500 characters) on an embedding server
+(--embed-url, default $EMBED_URL, else http://127.0.0.1:8082; llama-server --embeddings, or any
+OpenAI-style /v1/embeddings; --embed-model, default $EMBED_MODEL, names the model for a server that
+needs it), picks the described prefix closest to it (the best cosine over the embeddings warm
+--describe kept: the description and the prefix text in pieces of about 1,500 characters; at least
+--min-similarity, measured per embedding model), restores it, and writes the prompt to send: the
 prefix text exactly as warmed, the chunks (JSON lines: source, start, text) sorted by source and
 start, then the task. Exit 3 when no prefix is close enough; the prompt is then written without a
 prefix, to send cold. A prefix with no NAME.json, or whose text or embedding model changed, is
@@ -61,6 +62,7 @@ STATE_MAGIC, STATE_VERSION = 0x67677371, 3
 NO_MATCH = 3
 TOO_LONG = "too long"  # a slot file with more tokens than the prompt: it cannot be a prefix
 EMBED_URL = os.environ.get("EMBED_URL", "http://127.0.0.1:8082")
+EMBED_MODEL = os.environ.get("EMBED_MODEL", "")
 META_LIMIT = 16 << 20  # a NAME.json larger than this is not ours
 TEXT_LIMIT = 64 << 20  # a prefix, task or chunks file larger than this is not a prompt
 REPLY_LIMIT = 64 << 20
@@ -199,9 +201,9 @@ def longest_prefix(folder, tokens):
     return best, candidates, skipped
 
 
-def embed(url, text):
-    """(vector, model name) from an OpenAI-style /v1/embeddings endpoint."""
-    out = request(url, "/v1/embeddings", {"input": text})[0]
+def embed(url, text, model=""):
+    """(vector, model name) from an OpenAI-style /v1/embeddings endpoint; `model` if it needs one."""
+    out = request(url, "/v1/embeddings", {"input": text, **({"model": model} if model else {})})[0]
     data = out.get("data")
     vector = as_vector(data[0].get("embedding") if isinstance(data, list) and data and isinstance(data[0], dict)
                        else None)
@@ -392,6 +394,7 @@ def main(argv=None):
     warm_parser.add_argument("--describe", metavar="TEXT")
     warm_parser.add_argument("--dir", default=os.environ.get("SLOT_DIR") or None)
     warm_parser.add_argument("--embed-url", default=EMBED_URL)
+    warm_parser.add_argument("--embed-model", default=EMBED_MODEL)
     warm_parser.add_argument("--doc-prefix", default="")
     restore_parser = sub.add_parser("restore")
     restore_parser.add_argument("name", nargs="?")
@@ -404,6 +407,7 @@ def main(argv=None):
     route_parser.add_argument("--chunks", metavar="CHUNKS")
     route_parser.add_argument("--dir", default=os.environ.get("SLOT_DIR") or None)
     route_parser.add_argument("--embed-url", default=EMBED_URL)
+    route_parser.add_argument("--embed-model", default=EMBED_MODEL)
     route_parser.add_argument("--query-prefix", default="")
     route_parser.add_argument("--min-similarity", type=float, default=0.62)
     args = parser.parse_args(argv)
@@ -444,7 +448,8 @@ def main(argv=None):
                 if not Path(args.dir).is_dir():
                     raise Failure(f"{args.dir} is not a folder")
                 # Before any change: the description, then the text in pieces the task can match.
-                described = [embed(args.embed_url, args.doc_prefix + part) for part in [args.describe, *pieces(text)]]
+                described = [embed(args.embed_url, args.doc_prefix + part, args.embed_model)
+                             for part in [args.describe, *pieces(text)]]
                 if len({m for _, m in described}) != 1 or len({len(v) for v, _ in described}) != 1:
                     raise Failure("the embedding server changed model while embedding; nothing was warmed")
             check_slot(args.url, args.slot)
@@ -508,7 +513,7 @@ def route(args):
         raise Failure(f"{args.task_file} is empty")
     chunks = render_chunks(read_chunks(args.chunks)) if args.chunks else ""
     # Only the first piece: the whole of a long task may not fit the embedding model's context.
-    query, model = embed(args.embed_url, args.query_prefix + (pieces(task) or [task])[0])
+    query, model = embed(args.embed_url, args.query_prefix + (pieces(task) or [task])[0], args.embed_model)
     best, routable, unrouted, stale = pick_prefix(args.dir, query, model, args.min_similarity)
     print(json.dumps({"step": "route", "file": f"{best[0]}.bin" if best else None,
                       "similarity": round(best[1], 4) if best else None, "routable": routable,

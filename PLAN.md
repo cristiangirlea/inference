@@ -352,6 +352,81 @@ Not measured:
 rambled;
 - the RX 7900 XT, where the embedding server would share the card with the Gemma launch.
 
+### Foundry Local as a second runtime (2026-12-08)
+
+Foundry Local serves ONNX models from its own catalog behind an OpenAI-compatible HTTP server. It
+has no slot save or restore, so it could only take the embedding or the chat role, never the KV
+cache on disk. Installed as the Python SDK `foundry-local-sdk` 2.5.0 from PyPI, in a venv outside the
+repository, with its model cache, settings and logs in the same folder and
+`disable_nonessential_telemetry` set. Its CLI could not be installed: the GitHub release behind
+`winget install Microsoft.FoundryLocal` returned 404 that day. It takes no launch flags of ours: the
+SDK picks the backend and the model's settings itself.
+
+**No GPU backend could be installed on either machine.** The SDK downloads its hardware backends on
+first use, and every one either failed to download or failed to start:
+
+| Machine | Backend | What happened |
+|---|---|---|
+| this PC (RX 7900 XT and the integrated Radeon) | AMD GPU | downloaded; ONNX Runtime refused to register it ("an allocator that is already registered"), alone or with others |
+| this PC | WebGPU | download refused (HTTP 403); the Windows backend catalog also lists it as not trusted |
+| laptop (RTX 5080 Laptop) | CUDA | download refused (HTTP 403) |
+| laptop | TensorRT-RTX | registered, but loading `qwen2.5-7b-instruct-trtrtx-gpu:2` failed: "Error loading onnxruntime-genai-cuda.dll" (not installed; the refused CUDA download is the likely source) |
+| laptop | OpenVINO | registered; its catalog variants are the `-openvino-gpu` and `-openvino-npu` builds, for Intel hardware |
+
+So chat speed on a GPU was not measured. With nothing but the CPU, the catalog has 51 models (for
+example `qwen2.5-7b` and `gpt-oss-20b`); CPU chat was not measured either.
+
+**Embeddings on the CPU work with `--embed-model`.** Its `/v1/embeddings` refuses a request without a
+`model` field (HTTP 400), so `warm` and `route` got `--embed-model` (default `$EMBED_MODEL`). With it,
+the reply names the variant, which `NAME.json` records like any other model name. The model:
+`qwen3-embedding-0.6b-generic-cpu:1` (495 MB, Apache-2.0, 1,024 values), on the Ryzen 9 9950X.
+
+The routing table above, rebuilt with this model:
+- the same three descriptions;
+- the prefix texts in the same pieces;
+- the same eight tasks;
+- documents sent plain, queries with the model's instruction ("Instruct: Given a question about a
+software project, retrieve the project documentation that answers it\nQuery: ").
+
+| | inference | harness | bridge | best |
+|---|---:|---:|---:|---|
+| inference 1 | **0.519** | 0.425 | 0.428 | inference |
+| inference 2 | **0.747** | 0.400 | 0.330 | inference |
+| harness 1 | 0.535 | **0.669** | 0.479 | harness |
+| harness 2 | 0.422 | **0.447** | 0.333 | harness |
+| bridge 1 | 0.253 | 0.301 | **0.558** | bridge |
+| bridge 2 | 0.407 | 0.371 | **0.638** | bridge |
+| unrelated 1 | 0.222 | 0.252 | 0.230 | (none) |
+| unrelated 2 | 0.144 | 0.168 | 0.164 | (none) |
+
+- **Separation:** the strongest unrelated match was 0.252, and the weakest correct one 0.447. With
+  `nomic-embed-text-v1.5` those were 0.593 and 0.680.
+- **"harness 2"** now goes to the right repository; with nomic it went cold.
+- **Without the instruction,** "harness 2" went to the wrong one (inference 0.415, harness 0.394).
+- **Time per call:** a median 329 ms for a description or a task (19 calls), and 694 ms for a
+  1,500-character piece (34 calls), so describing a 20,000-character prefix takes about 10 s. Timed
+  by a script around `kv_slots.embed`: the wall time of each `/v1/embeddings` request, one at a
+  time.
+- **Against nomic on the same CPU:** `nomic-embed-text-v1.5` on llama-server b11321 (`--embeddings
+  -dev none -c 2048 -b 2048 -ub 2048`, 16 threads), timed the same way on the same texts with its
+  own prefixes, took 24 ms and 101 ms (19 and 34 calls).
+  That compares setups, not runtimes: nomic is the smaller model.
+- **The bar** was not set for this model: 0.62 would route only three of the six related tasks here.
+
+**Chosen: no role for Foundry Local while its GPU backends cannot be installed.** Without a GPU it
+offers nothing llama-server lacks here, and its CPU embeddings were 7 to 14 times slower than nomic's
+on llama-server. The better separation may come from the embedding model rather than the runtime;
+the comparison changed both, and the machine, at once. Measuring Qwen3-Embedding on llama-server, with
+its own bar, would tell them apart.
+
+Not measured:
+- chat speed on any GPU (no backend would run);
+- the AMD backend with the integrated Radeon turned off, the likely cause of its registration
+  failure;
+- Foundry Local's embeddings on a GPU.
+
+Try again when the backend downloads work.
+
 ## Phase 2: in the cluster
 
 A deployment for the local cluster in `infra` (GPU access, model files on a persistent
