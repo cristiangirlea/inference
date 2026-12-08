@@ -236,13 +236,13 @@ llama.cpp b11321 **Vulkan** build copied from `.bin/vulkan`, `gemma-4-26B-A4B-it
 (SHA-256 matches `SHA256SUMS`), so 4 slots of 8k, q8_0 KV, 8 expert layers on the CPU. On that
 machine Vulkan0 is the integrated GPU. The prefix: this repository's `AGENTS.md` and `PLAN.md`
 (6,273 tokens), then a 23-token question; `scripts/kv_slots.py` for the slot steps, VRAM from
-`nvidia-smi`, shared GPU memory from the `GPU Adapter Memory` counters.
+`nvidia-smi`, shared GPU memory from the `GPU Adapter Memory` counters; the GPU ran nothing else.
 
 | | default launch | `SLOT_DIR` set (adds `--swa-full`) |
 |---|---:|---:|
 | VRAM | 11.8 GiB | 14.5 GiB (+2.7 GiB) |
 | Shared GPU memory | 1.7 GiB | 1.7 GiB |
-| Prefix + question, cold | 6,296 tokens, 6.4 s | `warm` 6,273 tokens, 5.9 s |
+| Cold prompt | prefix + question, 6,296 tokens, 6.4 s | `warm`, prefix only, 6,273 tokens, 5.9 s |
 | Save / restore | n/a (HTTP 501, the script says to set `SLOT_DIR`) | 0.09 s / 0.05 s, 180 MB |
 | Question after a restore | n/a | 23 tokens, 0.77 s |
 | Question after a server restart and a restore | n/a | 23 tokens, 0.54 s (restore 0.10 s) |
@@ -253,11 +253,17 @@ all 6,296 tokens (5.0 s). `kv_slots.py --slot 4` on this 4-slot server was refus
 The first cold run, right after the model file was copied to that machine, took 26 s; the table is
 the second run.
 
+The answers differed at temperature 0: every fully processed prompt answered "8 expert layers"
+(right, `--n-cpu-moe 8`), and every prompt answered from a reused cache answered "12": the cache
+kept in memory on the default launch, the restore on the same server and the restore after a
+restart alike. So a disk restore behaves like ordinary prompt caching, and reusing a q8_0 cache can
+change a greedy answer.
+
 What it means for the RX 7900 XT: the default launch fits its ~13 GiB free, but `--swa-full` adds
 about 2.7 GiB for 4 × 8k, so with `SLOT_DIR` the card will likely need more expert layers on the CPU
 (`N_CPU_MOE`) to stay out of shared memory. Not measured yet there: that VRAM figure and the
-`N_CPU_MOE` it needs, restore times from its disk, 4-bit KV quality on a real suite, and the largest
-context that fits at 4 bits.
+`N_CPU_MOE` it needs, restore times from its disk, answer quality after a reused cache and 4-bit KV
+quality on a real suite, and the largest context that fits at 4 bits.
 
 ## Phase 2: in the cluster
 
