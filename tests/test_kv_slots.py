@@ -510,6 +510,9 @@ class RouteTest(unittest.TestCase):
         self.tmp = Path(tmp.name)
         self.slots = self.tmp / "slots"
         self.slots.mkdir()
+        no_model = mock.patch.object(kv_slots, "EMBED_MODEL", "")  # an exported $EMBED_MODEL stays out
+        no_model.start()
+        self.addCleanup(no_model.stop)
         self.server = None
         self.use()
         self.addCleanup(lambda: self.server.close())
@@ -577,6 +580,17 @@ class RouteTest(unittest.TestCase):
         self.assertEqual(out.read_bytes(), b"You work on beta.\nFix the beta upload.\n")
         self.assertEqual(steps[1], {"step": "restore", "slot": 0, "seconds": steps[1]["seconds"], "file": "repo-b.bin",
                                     "tokens": 18, "bytes": 5678})
+
+    def test_embed_model_names_the_model_in_every_embedding_request(self):
+        text = "You work on beta.\n"
+        self.bin("repo-b", by_char(text))
+        code, _, err = self.warm_describe("repo-b", text, "--embed-model", "embed-a")
+        self.assertEqual(code, 0, err)
+        with mock.patch.object(kv_slots, "EMBED_MODEL", "embed-b"):  # what $EMBED_MODEL sets at import
+            code, _, err, out = self.route("Fix the beta upload.\n")
+        self.assertEqual(code, 0, err)
+        models = [body.get("model") for path, body in self.server.posts() if path == "/v1/embeddings"]
+        self.assertEqual(models, ["embed-a", "embed-a", "embed-b"])
 
     def test_warm_describe_refuses_a_folder_without_this_save(self):
         for existing in (None, by_char("an older text\n")):
