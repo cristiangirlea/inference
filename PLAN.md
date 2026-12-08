@@ -175,6 +175,63 @@ Not measured yet: Q8_0 against Q4_0 for the same model, harder suites (multi-fil
 longer contexts), and a judge model from another family for datagen (planned: Qwen3.6-35B-A3B,
 20.4 GiB at Q4_K_M, so part of it on the CPU).
 
+### KV cache on disk (2026-12-07)
+
+An agent sends the same long prefix (instructions, tools, the files it reads first) on every
+task, and the server processes it again after every restart or model switch. llama-server can
+save a slot's KV cache to a file and load it back (`--slot-save-path`, `POST
+/slots/{id}?action=save|restore|erase`), so that work becomes a file read.
+
+Measured on a second machine, because the RX 7900 XT was busy: RTX 5080 Laptop GPU (16 GiB),
+llama.cpp b11321 CUDA build, `-ngl 99 -fa on -ctk q8_0 -ctv q8_0 --jinja -t 8 -c 131072
+--parallel 2 --slot-save-path <folder>` (2 slots of 64k), the same gpt-oss-20b MXFP4 and
+Ornith-1.5-9B Q4_K_M files as above (SHA-256 checked). The prompt: about 95 KB of Python source
+(24,076 tokens for gpt-oss, 25,413 for Ornith), then a short question; the requests are the ones
+`scripts/kv_slots.py` sends. VRAM is `nvidia-smi` for the whole GPU, which ran nothing else.
+
+| q8_0 KV | gpt-oss-20b | Ornith-1.5-9B |
+|---|---:|---:|
+| VRAM | 12.9 GiB (14.5 with `--swa-full`) | 7.8 GiB |
+| Prompt, cold | 5.5 s | 9.1 s |
+| Next question, cache in memory | 12 tokens, 0.4 s | 13 tokens, 0.6 s |
+| Cache file | 317 MB | 496 MB |
+| Save / restore | 0.6 s / 0.4 s | 1.0 s / 0.6 s |
+| Next question after a restore | 11 tokens, 0.5 s (`--swa-full`) | 15 tokens, 0.6 s (clean cut) |
+
+Across a model switch: Ornith's cache saved, gpt-oss loaded and used, Ornith loaded again (10 s),
+its file restored in 0.7 s, then the question processed 12 tokens in 0.67 s instead of 9.4 s.
+
+**Two traps decide whether a restored cache is reused at all.** Without them the restore
+succeeds and the next request still processes the whole prompt:
+
+- Sliding-window attention (gpt-oss, Gemma 4) keeps only the window unless the server runs with
+  `--swa-full`; without it gpt-oss processed all 24,073 tokens after a restore. `--swa-full`
+  costs VRAM: +1.6 GiB for gpt-oss at 2 × 64k.
+- Recurrent layers (Ornith, which is Qwen3.5-based) cannot roll back even one token, so the saved
+  prefix must end exactly where the next request's new text starts, on a token boundary the
+  following text does not extend. Saved after a request that ended "Answer: ...", or cut on a
+  newline that the next text continues, Ornith processed the whole prompt again (25,425 and
+  25,428 tokens); cut after
+  `Question:` with the next text starting with a space, it processed 15.
+
+**4-bit KV** (`-ctk q4_0 -ctv q4_0`, same runs, both with `--swa-full`): gpt-oss 14.5 → 13.0 GiB,
+Ornith 7.8 → 6.8 GiB; cache files 317 → 168 MB and 496 → 288 MB (Ornith's recurrent state is not
+quantized, so its file shrinks less). Prompt, save and restore times unchanged within noise, and
+restored caches are still reused. Quality is not measured: the 32-token answers were too short to
+compare.
+
+**In this repository:** `SLOT_DIR=<folder> bash scripts/serve.sh` adds `--slot-save-path` and
+`--swa-full` (off by default; use a folder of its own, a save replaces a file of the same name;
+`.slots/` is git-ignored). `python scripts/kv_slots.py warm NAME PREFIX_FILE` processes a prefix
+file in slot 0 and saves it, on a server no client is using yet (a best-effort check reports a
+saved token count that differs from the warmed one); `restore NAME` loads it back after a restart, and `--slot N` picks another
+slot. A client then sends `id_slot` with a prompt that starts with exactly that text. The prefix must
+fit one slot: the measurements above used 64k per slot, while the Gemma 4 26B launch has 8k.
+
+Not measured yet on the RX 7900 XT: what `--swa-full` costs the Gemma 4 26B launch (it has
+sliding-window layers, and the card has about 13 GiB free with the desktop running), restore times
+from its disk, 4-bit KV quality on a real suite, and the largest context that fits at 4 bits.
+
 ## Phase 2: in the cluster
 
 A deployment for the local cluster in `infra` (GPU access, model files on a persistent

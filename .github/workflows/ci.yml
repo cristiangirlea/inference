@@ -81,7 +81,9 @@ jobs:
           python-version: '3.13'
       - run: bash -n scripts/serve.sh
         if: needs.changes.outputs.code == 'true'
-      - run: python -m py_compile scripts/throughput.py
+      - run: python -m py_compile scripts/throughput.py scripts/kv_slots.py
+        if: needs.changes.outputs.code == 'true'
+      - run: python -m unittest discover -s tests -v
         if: needs.changes.outputs.code == 'true'
       - name: whitespace
         if: github.event_name == 'pull_request'

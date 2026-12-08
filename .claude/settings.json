@@ -9,6 +9,7 @@
     "allow": [
       "Bash(bash -n *)",
       "Bash(python -m py_compile *)",
+      "Bash(python -m unittest discover -s tests -v)",
       "Bash(sha256sum *)",
       "Bash(git status *)",
       "Bash(git diff *)",
@@ -31,6 +32,7 @@
       "Bash(git branch -vv)",
       "PowerShell(bash -n *)",
       "PowerShell(python -m py_compile *)",
+      "PowerShell(python -m unittest discover -s tests -v)",
       "PowerShell(sha256sum *)",
       "PowerShell(git status *)",
       "PowerShell(git diff *)",
