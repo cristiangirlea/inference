@@ -281,6 +281,77 @@ an `erase`. The prefix plus the question picked the 6,273-token file (restore 0.
 processed 23 tokens in 0.11 s (6.4 s cold, in the table above); the half plus the question picked
 the 2,803-token file and processed 23 tokens; an unrelated 8-token prompt matched nothing (exit 3).
 
+### Routing a task to a saved prefix by embedding (2026-12-08)
+
+`kv_slots.py warm NAME PREFIX_FILE --describe TEXT` also keeps `NAME.txt` (the exact text) and
+`NAME.json` (embeddings of the description and of the text in pieces of about 1,500 characters, the
+embedding model's name, and the hashes of `NAME.txt` and of the saved tokens) next to `NAME.bin`.
+`kv_slots.py route TASK_FILE --out PROMPT_FILE [--chunks CHUNKS]` then:
+1. embeds the task (its first piece, for a task longer than one);
+2. picks the saved prefix with the best cosine over its embeddings, if that is at least
+`--min-similarity`;
+3. restores it;
+4. writes the prompt to send: the prefix text exactly as warmed, then the chunks sorted by source
+and start, then the task.
+
+With no prefix close enough, it exits 3 and writes the prompt without one, to send cold. Before
+restoring, it tokenizes the built prompt and refuses a prefix whose saved tokens do not begin it. It
+also refuses a prefix that is stale or has no embeddings: embedded by another model, its text edited,
+or its cache saved again since it was described. Either way it reports why.
+
+Same laptop and Gemma 4 26B launch with `SLOT_DIR` as above. The embedding server:
+- `nomic-embed-text-v1.5.gguf` (GGUF f16, 274 MB, SHA-256
+`970aa74c0a90ef7482477cf803618e776e173c007bf957f635f1015bfcfef0e6`, Apache-2.0);
+- on the llama.cpp b11321 CUDA build: `--embeddings -c 2048 -b 2048 -ub 2048 -ngl 99`, port 8082;
+- the model's own prefixes: `search_document: ` and `search_query: `.
+
+It took 528 MiB of VRAM, 15.4 GiB in all with Gemma. The run used the branch's first version; the
+review fixes after it changed the checks and file handling, not the scoring or the prompt layout.
+
+Three prefixes, each ending on a newline:
+- this repository's `AGENTS.md` and `PLAN.md` (6,271 tokens);
+- the harness repository's `AGENTS.md` and `README.md` (5,303 tokens);
+- the PHP-Python bridge repository's `AGENTS.md` (3,338 tokens).
+
+The tasks: eight one-line questions, two per repository and two about nothing in them. Each one ran
+after an `erase`.
+
+| | inference | harness | bridge | routed to (bar 0.62) | expected | then processed |
+|---|---:|---:|---:|---|---:|---|
+| inference 1 (and a 40-line `serve.sh` chunk) | **0.691** | 0.602 | 0.601 | inference | 6,690 − 6,271 = 419 | 419 tokens, 0.58 s |
+| inference 2 | **0.770** | 0.583 | 0.595 | inference | 6,294 − 6,271 = 23 | 23 tokens, 0.11 s |
+| harness 1 | 0.713 | **0.772** | 0.635 | harness | 5,326 − 5,303 = 23 | 23 tokens |
+| harness 2 | 0.617 | 0.586 | 0.592 | none: cold | — | 17 tokens, no prefix |
+| bridge 1 | 0.554 | 0.574 | **0.680** | bridge | 3,358 − 3,338 = 20 | 20 tokens |
+| bridge 2 | 0.677 | 0.643 | **0.714** | bridge | 3,361 − 3,338 = 23 | 23 tokens |
+| unrelated 1 | 0.575 | 0.576 | 0.593 | none: cold | — | 13 tokens |
+| unrelated 2 | 0.551 | 0.517 | 0.524 | none: cold | — | 13 tokens |
+
+**Chosen: `--min-similarity` 0.62.** It is the default, measured for this embedding model with its
+prefixes. The strongest unrelated match was 0.593, and the weakest correct one 0.680. "harness 2"
+asks why a batch gate is stopped after fifteen minutes. The harness files in the prefix do not cover
+that, and its best match was the wrong repository (0.617). Below the bar, it went cold rather than
+to the wrong cache. A routed prompt processed only what followed the prefix, the chunk and the
+question: "expected" is `route`'s own count, prompt tokens minus prefix tokens. A cold 6.3k-token
+prefix takes 6.4 s, as in the table above.
+
+**A first run embedded only the one-line descriptions:**
+- 5 of the 6 related tasks went to the right repository;
+- the strongest unrelated match (0.549) was above the weakest correct one (0.532), so no bar
+separated them;
+- so `--describe` now also embeds the text in pieces.
+
+**The same first run also showed the boundary rule.** The inference prefix then ended with
+"Question:", and a chunk header after it ("# file") changed the last token. `route` refused it
+before restoring.
+
+Not measured:
+- more than eight tasks;
+- another embedding model (it needs its own bar);
+- answer quality: these were raw `/completion` prompts to an instruct model, and the answers
+rambled;
+- the RX 7900 XT, where the embedding server would share the card with the Gemma launch.
+
 ## Phase 2: in the cluster
 
 A deployment for the local cluster in `infra` (GPU access, model files on a persistent
