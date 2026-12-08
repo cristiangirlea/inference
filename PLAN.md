@@ -224,13 +224,40 @@ compare.
 `--swa-full` (off by default; use a folder of its own, a save replaces a file of the same name;
 `.slots/` is git-ignored). `python scripts/kv_slots.py warm NAME PREFIX_FILE` processes a prefix
 file in slot 0 and saves it, on a server no client is using yet (a best-effort check reports a
-saved token count that differs from the warmed one); `restore NAME` loads it back after a restart, and `--slot N` picks another
-slot. A client then sends `id_slot` with a prompt that starts with exactly that text. The prefix must
-fit one slot: the measurements above used 64k per slot, while the Gemma 4 26B launch has 8k.
+saved token count that differs from the warmed one); `restore NAME` loads it back after a restart,
+and `--slot N` picks another slot. A client then sends `id_slot` with a prompt that starts with
+exactly that text. The prefix must fit one slot: the measurements above used 64k per slot, while the
+Gemma 4 26B launch has 8k.
 
-Not measured yet on the RX 7900 XT: what `--swa-full` costs the Gemma 4 26B launch (it has
-sliding-window layers, and the card has about 13 GiB free with the desktop running), restore times
-from its disk, 4-bit KV quality on a real suite, and the largest context that fits at 4 bits.
+### KV cache on disk with the Gemma 4 26B launch (2026-12-08)
+
+`scripts/serve.sh` itself, unchanged except `-dev Vulkan1` passed last, on the same laptop: the
+llama.cpp b11321 **Vulkan** build copied from `.bin/vulkan`, `gemma-4-26B-A4B-it-Q4_0.gguf`
+(SHA-256 matches `SHA256SUMS`), so 4 slots of 8k, q8_0 KV, 8 expert layers on the CPU. On that
+machine Vulkan0 is the integrated GPU. The prefix: this repository's `AGENTS.md` and `PLAN.md`
+(6,273 tokens), then a 23-token question; `scripts/kv_slots.py` for the slot steps, VRAM from
+`nvidia-smi`, shared GPU memory from the `GPU Adapter Memory` counters.
+
+| | default launch | `SLOT_DIR` set (adds `--swa-full`) |
+|---|---:|---:|
+| VRAM | 11.8 GiB | 14.5 GiB (+2.7 GiB) |
+| Shared GPU memory | 1.7 GiB | 1.7 GiB |
+| Prefix + question, cold | 6,296 tokens, 6.4 s | `warm` 6,273 tokens, 5.9 s |
+| Save / restore | n/a (HTTP 501, the script says to set `SLOT_DIR`) | 0.09 s / 0.05 s, 180 MB |
+| Question after a restore | n/a | 23 tokens, 0.77 s |
+| Question after a server restart and a restore | n/a | 23 tokens, 0.54 s (restore 0.10 s) |
+
+The trap holds for Gemma 4 (`gemma4.attention.sliding_window` is 1024 in the file): started with
+`--slot-save-path` but without `--swa-full`, the restore succeeded and the question still processed
+all 6,296 tokens (5.0 s). `kv_slots.py --slot 4` on this 4-slot server was refused before any change.
+The first cold run, right after the model file was copied to that machine, took 26 s; the table is
+the second run.
+
+What it means for the RX 7900 XT: the default launch fits its ~13 GiB free, but `--swa-full` adds
+about 2.7 GiB for 4 × 8k, so with `SLOT_DIR` the card will likely need more expert layers on the CPU
+(`N_CPU_MOE`) to stay out of shared memory. Not measured yet there: that VRAM figure and the
+`N_CPU_MOE` it needs, restore times from its disk, 4-bit KV quality on a real suite, and the largest
+context that fits at 4 bits.
 
 ## Phase 2: in the cluster
 
