@@ -13,5 +13,10 @@ All notable changes to this project are documented in this file. The format foll
   restores it after a restart or a model switch.
 - `scripts/kv_slots.py restore --longest PROMPT_FILE` restores the longest saved prefix that a
   prompt starts with, and exits 3 when none matches so the prompt can be sent without a cache.
+- `scripts/kv_slots.py route TASK_FILE --out PROMPT_FILE` picks the saved prefix closest to a task
+  by embedding (an OpenAI-compatible embedding server at `--embed-url`, default `$EMBED_URL`),
+  restores it and writes the prompt to send: the prefix as warmed, the chunks sorted, then the
+  task. `warm --describe TEXT` keeps what `route` needs next to the saved cache. With no prefix
+  at or above `--min-similarity` (0.62), it exits 3 and writes the prompt to send without a cache.
 
 [Unreleased]: https://github.com/cristiangirlea/inference/commits/main
