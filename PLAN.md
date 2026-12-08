@@ -229,6 +229,16 @@ and `--slot N` picks another slot. A client then sends `id_slot` with a prompt t
 exactly that text. The prefix must fit one slot: the measurements above used 64k per slot, while the
 Gemma 4 26B launch has 8k.
 
+When a folder holds several saved prefixes, `restore --longest PROMPT_FILE` picks one: it tokenizes
+the whole prompt through the server (with special tokens, as `/completion` does), reads the token
+list at the start of each `.bin` file in `--dir` (default `SLOT_DIR`, so it runs on the server's
+machine), and restores the longest file whose tokens all begin the prompt's; exit 3 when none does,
+so the caller sends the prompt cold. Only the headers are read, a few bytes per token. A saved
+prefix matches only if the prompt's tokens split at the same place, so end it where the new text
+starts a token (a newline before the question). Keep one model's files per folder: the files do not
+record the model, so another model with the same tokenizer could match and restore a cache that is
+not its own.
+
 ### KV cache on disk with the Gemma 4 26B launch (2026-12-08)
 
 `scripts/serve.sh` itself, unchanged except `-dev Vulkan1` passed last, on the same laptop: the
@@ -264,6 +274,12 @@ about 2.7 GiB for 4 × 8k, so with `SLOT_DIR` the card will likely need more exp
 (`N_CPU_MOE`) to stay out of shared memory. Not measured yet there: that VRAM figure and the
 `N_CPU_MOE` it needs, restore times from its disk, answer quality after a reused cache and 4-bit KV
 quality on a real suite, and the largest context that fits at 4 bits.
+
+`restore --longest`, same launch with `SLOT_DIR`, same day: two files saved, the first half of the
+prefix (cut after a newline, 2,803 tokens) and the whole of it (6,273). Each prompt below ran after
+an `erase`. The prefix plus the question picked the 6,273-token file (restore 0.10 s) and then
+processed 23 tokens in 0.11 s (6.4 s cold, in the table above); the half plus the question picked
+the 2,803-token file and processed 23 tokens; an unrelated 8-token prompt matched nothing (exit 3).
 
 ## Phase 2: in the cluster
 
