@@ -13,8 +13,10 @@ choice it justified. Read the phase you are working on before changing anything.
 | Path | Holds |
 |---|---|
 | `PLAN.md` | Phases 0-2, the measurement tables, what is left out on purpose and why. |
-| `scripts/serve.sh` | Launches the Phase 1 Gemma 4 26B server on `127.0.0.1:8081` with the measured settings (`N_CPU_MOE`, `PORT` override). |
+| `scripts/serve.sh` | Launches the Phase 1 Gemma 4 26B server on `127.0.0.1:8081` with the measured settings (`N_CPU_MOE`, `PORT` override; `SLOT_DIR` turns on the KV cache on disk). |
 | `scripts/throughput.py` | Total decode throughput of a running server at 1, 4 and 8 concurrent requests. Standard library only. |
+| `scripts/kv_slots.py` | Warms a prompt prefix into a slot and saves, restores or erases its KV cache on disk. Standard library only. |
+| `tests/` | Offline tests (`unittest`) for the scripts: a fake server and a stand-in `llama-server`, no model or GPU. |
 | `.bin/`, `.models/` | Git-ignored, only in the owner's main checkout: llama.cpp builds (`.bin/vulkan`, `.bin/rocm-10.0`), GGUF files, `SHA256SUMS`, server logs. A worktree has neither, so `serve.sh` cannot run there. |
 
 Related repos: launch settings for the multi-model sweep live in `cristiangirlea/llm-agent-benchmark`
@@ -27,7 +29,8 @@ CI runs these on GitHub's hosted runners. Before a PR (`/check` runs them), with
 
 ```bash
 bash -n scripts/serve.sh
-python -m py_compile scripts/throughput.py
+python -m py_compile scripts/throughput.py scripts/kv_slots.py
+python -m unittest discover -s tests -v
 git diff --check origin/main
 ```
 
