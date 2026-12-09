@@ -419,8 +419,33 @@ on llama-server. The better separation may come from the embedding model rather 
 the comparison changed both, and the machine, at once. Measuring Qwen3-Embedding on llama-server, with
 its own bar, would tell them apart.
 
+**The llama.cpp side of the chat comparison (2026-12-09).** This is the baseline that Foundry Local's
+TensorRT-RTX build of the same model would be measured against. The run:
+- the laptop (RTX 5080 Laptop, 16 GiB) with nothing else on the GPU (12 MiB in use before the
+  start);
+- the model: Qwen2.5-7B-Instruct `Q4_K_M` in two files, checked against the publisher's SHA-256:
+  - `qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf`:
+    `dfce12e3862a5283ccfb88221b48480e58745165de856439950d0f22590580db`;
+  - `qwen2.5-7b-instruct-q4_k_m-00002-of-00002.gguf`:
+    `539cf93f78e887edea1c04e2d7d8cdaca9d01dae9c9025bcb8accbe29df3d72a`;
+- the server: llama-server b11321 CUDA 13 with `-ngl 99 -fa on -c 16384 --parallel 4 --jinja`;
+- the tool: a stdlib script outside the repository. It sends one warm-up request, then the requests
+  below to `/v1/chat/completions` (non-streaming, temperature 0), and times each by its wall time.
+  Load is timed from the process start until `/health` answers, polled every 0.5 s.
+
+| What | Result |
+|---|---|
+| load | 4.2 s; 5,436 MiB in use once loaded |
+| prefill, 2,158 prompt tokens (a one-line instruction and the first 8,000 characters of a prefix text, `max_tokens 1`, median of 3, wall time of the request) | 0.59 s, 3,677 tokens/s |
+| decode, 256 tokens, one request at a time (median of 3, wall time including the short prompt) | 97.0 tokens/s |
+| decode, 4 requests of 256 tokens at once (wall time of all four) | 265.3 tokens/s in total (1,024 tokens, 3.9 s) |
+
+Foundry Local was tried again in the same run, with the CUDA backend requested before TensorRT-RTX.
+The CUDA download was still refused (HTTP 403), and the TensorRT-RTX load still failed without
+`onnxruntime-genai-cuda.dll`. So the comparison still has only this side.
+
 Not measured:
-- chat speed on any GPU (no backend would run);
+- Foundry Local's chat speed on any GPU (no backend would run);
 - the AMD backend with the integrated Radeon turned off, the likely cause of its registration
   failure;
 - Foundry Local's embeddings on a GPU.
