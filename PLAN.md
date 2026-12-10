@@ -452,6 +452,19 @@ Not measured:
 
 Try again when the backend downloads work.
 
+### Starting models on demand (2026-12-10)
+
+On 2026-12-10 the PC ran out of commit memory: sessions had started `llama-server` by hand and
+nothing stopped them (an eval server on 8092 idle for hours with 16 GB, another on 8093 with
+13.6 GB). Since then `scripts/ondemand.py` is the one way a model runs here: a front door on 8081
+that starts the model a request names, stops it after 10 idle minutes and keeps one loaded at a
+time (`models.json` holds the launches measured above: `serve.sh`'s for Gemma 4 26B, the sweep's
+for the rest). No new measurement: the launches are unchanged, only when they run.
+
+Considered, not chosen: a serving engine for Linux with ROCm and many users at once, which cannot keep
+mixture-of-experts layers on the CPU (`--n-cpu-moe`) to fit 35B models in 20 GB; and a pod in the
+k3d cluster, which reaches the GPU only through WSL's DirectX bridge and loses the Vulkan speed.
+
 ## Phase 2: in the cluster
 
 A deployment for the local cluster in `infra` (GPU access, model files on a persistent

@@ -2,6 +2,9 @@
 # Serves the Phase 1 model on this PC with the settings measured in PLAN.md (Phase 1).
 # Expects llama.cpp's Windows Vulkan build unpacked in .bin/vulkan and the model in .models/
 # (both git-ignored). OpenAI-compatible endpoint: http://127.0.0.1:8081/v1
+# For everyday use, scripts/ondemand.py starts this same launch (models.json, gemma4-26b-a4b) on
+# demand and stops it when idle; this script is for measurements, on another port while the front
+# door holds 8081 (PORT=8085; 8082 is kv_slots.py's embedding server).
 #
 #   -dev Vulkan0       the RX 7900 XT; Vulkan1 is the CPU's integrated GPU
 #   --n-cpu-moe 8      8 expert layers on the CPU: the rest fits the ~13 GiB of VRAM the desktop

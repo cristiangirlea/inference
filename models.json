@@ -1,0 +1,41 @@
+{
+  "_note": "Models scripts/ondemand.py starts on demand. gemma4-26b-a4b is scripts/serve.sh's launch (PLAN.md, Phase 1 measurements); the others are the launch settings measured by bench sweep (llm-agent-benchmark, sweeps/local-7900xt.json; PLAN.md, six smaller models). Files are looked up in MODELS_DIR (default .models/). The front door adds -m, --host 127.0.0.1 and --port itself.",
+  "default": "gemma4-26b-a4b",
+  "models": {
+    "gemma4-26b-a4b": {
+      "file": "gemma-4-26B-A4B-it-Q4_0.gguf",
+      "args": ["-dev", "Vulkan0", "-ngl", "99", "--n-cpu-moe", "8", "-fa", "on", "-t", "16",
+               "-c", "32768", "--parallel", "4", "-ctk", "q8_0", "-ctv", "q8_0"]
+    },
+    "qwen35-4b": {
+      "file": "Qwen3.5-4B-Q4_K_M.gguf",
+      "args": ["-dev", "Vulkan0", "-ngl", "99", "-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0", "--jinja", "-t", "16",
+               "-c", "98304", "--parallel", "4"]
+    },
+    "gemma4-e4b": {
+      "file": "gemma-4-E4B-it-Q4_0.gguf",
+      "args": ["-dev", "Vulkan0", "-ngl", "99", "-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0", "--jinja", "-t", "16",
+               "-c", "98304", "--parallel", "4"]
+    },
+    "granite42-8b": {
+      "file": "granite-4.2-8b-Q4_K_M.gguf",
+      "args": ["-dev", "Vulkan0", "-ngl", "99", "-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0", "--jinja", "-t", "16",
+               "-c", "98304", "--parallel", "4"]
+    },
+    "qwen35-9b": {
+      "file": "Qwen3.5-9B-Q4_K_M.gguf",
+      "args": ["-dev", "Vulkan0", "-ngl", "99", "-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0", "--jinja", "-t", "16",
+               "-c", "98304", "--parallel", "4"]
+    },
+    "ornith15-9b": {
+      "file": "Ornith-1.5-9B-Q4_K_M.gguf",
+      "args": ["-dev", "Vulkan0", "-ngl", "99", "-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0", "--jinja", "-t", "16",
+               "-c", "98304", "--parallel", "4"]
+    },
+    "gpt-oss-20b": {
+      "file": "gpt-oss-20b-MXFP4.gguf",
+      "args": ["-dev", "Vulkan0", "-ngl", "99", "-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0", "--jinja", "-t", "16",
+               "-c", "98304", "--parallel", "4"]
+    }
+  }
+}
