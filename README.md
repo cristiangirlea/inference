@@ -5,9 +5,7 @@ stack, model and quantization choices, and the measurements behind them. hrn rea
 here through an OpenAI-compatible endpoint, so the harness never depends on how it is
 served.
 
-Nothing is built yet. [PLAN.md](PLAN.md) is the work queue; its first phase collects the
-facts (hardware, workloads, quality floor) that decide whether a local model is worth
-running at all.
+[PLAN.md](PLAN.md) records the serving decisions and the measurements behind them.
 
 ## Running a model: on demand, stopped when idle
 
@@ -44,6 +42,12 @@ measurement needs a server of its own, with nothing between it and the client: `
 warmed) and `bench sweep`. Run it on another port in the foreground (`PORT=8085 scripts/serve.sh`,
 then `python scripts/throughput.py http://127.0.0.1:8085` or `kv_slots.py --url
 http://127.0.0.1:8085`), and stop it when the run ends, pass or fail.
+
+## Checking a Linux vLLM profile
+
+Run `python scripts/check_profile.py --help` to see the inputs for the opt-in check. It
+probes explicit chat and embedding endpoints with synthetic data. See the [Linux vLLM
+profile](docs/vllm-profile.md) for a pinned setup and the hardware measurement procedure.
 
 ## Ollama: only when asked (the owner's steps)
 
