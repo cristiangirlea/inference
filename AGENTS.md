@@ -17,6 +17,7 @@ choice it justified. Read the phase you are working on before changing anything.
 | `scripts/ondemand.py`, `models.json` | The front door on `127.0.0.1:8081`: starts the model a request names, stops it after idle minutes, one at a time; `start`, `stop`, `status`. Standard library only. |
 | `scripts/serve.sh` | Launches the Phase 1 Gemma 4 26B server on `127.0.0.1:8081` with the measured settings (`N_CPU_MOE`, `PORT` override; `SLOT_DIR` turns on the KV cache on disk). |
 | `scripts/throughput.py` | Total decode throughput of a running server at 1, 4 and 8 concurrent requests. Standard library only. |
+| `scripts/check_profile.py`, `docs/vllm-profile.md` | Opt-in check and Linux candidate setup for chat, tools and embeddings on explicitly selected endpoints. |
 | `scripts/kv_slots.py` | Warms a prompt prefix into a slot and saves, restores or erases its KV cache on disk; `restore --longest` picks the longest saved prefix of a prompt; `route` picks one for a task by embedding. Standard library only. |
 | `tests/` | Offline tests (`unittest`) for the scripts: a fake server and stand-in `llama-server`s (`tests/fake_llama_server.py`), no model or GPU. |
 | `.bin/`, `.models/` | Git-ignored, only in the owner's main checkout: llama.cpp builds (`.bin/vulkan`, `.bin/rocm-10.0`), GGUF files, `SHA256SUMS`, server logs. A worktree has neither, so `serve.sh` cannot run there. |
@@ -31,7 +32,7 @@ CI runs these on GitHub's hosted runners. Before a PR (`/check` runs them), with
 
 ```bash
 bash -n scripts/serve.sh
-python -m py_compile scripts/throughput.py scripts/kv_slots.py scripts/ondemand.py
+python -m py_compile scripts/throughput.py scripts/kv_slots.py scripts/ondemand.py scripts/check_profile.py
 python -m unittest discover -s tests -v
 git diff --check origin/main
 ```

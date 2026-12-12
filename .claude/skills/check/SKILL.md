@@ -7,7 +7,7 @@ first failure:
 
 ```bash
 bash -n scripts/serve.sh
-python -m py_compile scripts/throughput.py scripts/kv_slots.py scripts/ondemand.py
+python -m py_compile scripts/throughput.py scripts/kv_slots.py scripts/ondemand.py scripts/check_profile.py
 python -m unittest discover -s tests -v
 git diff --check origin/main
 ```
