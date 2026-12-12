@@ -20,5 +20,7 @@ All notable changes to this project are documented in this file. The format foll
   at or above `--min-similarity` (0.62), it exits 3 and writes the prompt to send without a cache.
 - `scripts/kv_slots.py warm` and `route` take `--embed-model` (default `$EMBED_MODEL`) for an
   embedding server that needs the model named in each request.
+- `scripts/check_profile.py` checks chat, tool calls and embedding dimensions on independently
+  configured endpoints and reports timings and failures.
 
 [Unreleased]: https://github.com/cristiangirlea/inference/commits/main
