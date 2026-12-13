@@ -19,6 +19,7 @@ MODELS_DIR, ONDEMAND_LOG_DIR. The front door only ever stops the llama-server pr
 Standard library only.
 """
 import argparse
+import contextlib
 import http.client
 import http.server
 import json
@@ -232,12 +233,22 @@ class Manager:
     def _start(self, name):
         port = self._free_port()
         b = Backend(name, port)
-        self.backends[name] = b
         entry = self.config["models"][name]
         argv = [*self.server_cmd, "-m", str(self.models_dir / entry["file"]), *entry.get("args", []),
                 "--host", LOOPBACK, "--port", str(port)]
-        self.cond.release()
+        try:
+            self.backends[name] = b
+            return self._launch(b, argv)
+        except BaseException:
+            # Even an interruption must let stop and shutdown finish.
+            b.state = "stopping"
+            self._stop_unlocked(b)
+            raise
+
+    def _launch(self, b, argv):
+        name, port = b.name, b.port
         error = None
+        self.cond.release()
         try:
             self.log_dir.mkdir(parents=True, exist_ok=True)
             b.log = open(self.log_dir / f"{name}.log", "ab")
@@ -259,15 +270,13 @@ class Manager:
                     error = f"llama-server for {name} not healthy after {self.start_timeout:.0f}s; see {b.log.name}"
                     break
                 time.sleep(0.2)
-        except Exception as e:  # anything, so the backend never stays "starting"
+        except Exception as e:
             error = f"could not start llama-server for {name}: {e}"
         finally:
             self.cond.acquire()
         if error is None and self.closed:
             error = "the front door is shutting down"
         if error is not None:
-            b.state = "stopping"
-            self._stop_unlocked(b)
             raise OnDemandError(503, error)
         b.state = "ready"
         b.active = 1
@@ -287,13 +296,22 @@ class Manager:
                     b.proc.kill()
                     b.proc.wait(15)
         except (OSError, subprocess.TimeoutExpired) as e:
-            print(f"ondemand: could not stop {b.name} (pid {b.proc.pid}): {e}", file=sys.stderr, flush=True)
+            self._cleanup_error(f"could not stop {b.name} (pid {b.proc.pid}): {e}")
         finally:
             self.cond.acquire()
-            self._close_log(b)
             if self.backends.get(b.name) is b:
                 del self.backends[b.name]
             self.cond.notify_all()
+            try:
+                self._close_log(b)
+            except OSError as e:
+                self._cleanup_error(f"could not close the log for {b.name}: {e}")
+
+    @staticmethod
+    def _cleanup_error(message):
+        # stderr can be on the same full disk as the log. Preserve the startup error.
+        with contextlib.suppress(OSError, ValueError):
+            print(f"ondemand: {message}", file=sys.stderr, flush=True)
 
     @staticmethod
     def _close_log(b):
