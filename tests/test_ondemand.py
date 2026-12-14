@@ -126,12 +126,15 @@ class InterruptedStartup(unittest.TestCase):
         manager.shutdown()
         self.assertIsNotNone(retry.proc.poll())
 
-    def test_errors_before_a_child_is_available(self):
+    def new_manager(self):
         fx = Fixture(self)
-        manager = ondemand.Manager(fx.config, ondemand.server_command(str(FAKE)),
-                                   fx.models_dir, fx.log_dir, backend_port=free_port())
+        return ondemand.Manager(fx.config, ondemand.server_command(str(FAKE)),
+                                fx.models_dir, fx.log_dir, backend_port=free_port())
+
+    def test_errors_before_a_child_is_available(self):
         for error in (KeyboardInterrupt(), SystemExit(2), RuntimeError("launch failed")):
             with self.subTest(error=type(error)), patch.object(subprocess, "Popen", side_effect=error):
+                manager = self.new_manager()
                 if isinstance(error, RuntimeError):
                     with self.assertRaisesRegex(ondemand.OnDemandError, "launch failed") as caught:
                         manager.acquire("a")
@@ -141,14 +144,11 @@ class InterruptedStartup(unittest.TestCase):
                         manager.acquire("a")
                     self.assertIs(caught.exception, error)
                 self.assertEqual(manager.status(), [])
-        manager.shutdown()
+                manager.shutdown()
 
     def test_log_errors_do_not_replace_the_startup_error(self):
-        fx = Fixture(self)
-        manager = ondemand.Manager(fx.config, ondemand.server_command(str(FAKE)),
-                                   fx.models_dir, fx.log_dir, backend_port=free_port())
-
         def check(error, failed_operation):
+            manager = self.new_manager()
             with patch("builtins.open") as opened, patch("sys.stderr") as stderr, \
                     patch.object(subprocess, "Popen", side_effect=error):
                 log = opened.return_value
@@ -169,19 +169,16 @@ class InterruptedStartup(unittest.TestCase):
                 if failed_operation == "flush":
                     self.assertTrue(stderr.flush.called)
             self.assertEqual(manager.status(), [])
+            manager.shutdown()
 
         for op in (None, "write", "flush"):
             for error in (KeyboardInterrupt(), RuntimeError("launch failed")):
                 with self.subTest(operation=op, error=type(error)):
                     check(error, op)
-        manager.shutdown()
 
     def test_stop_diagnostic_does_not_replace_the_startup_error(self):
-        fx = Fixture(self)
-        manager = ondemand.Manager(fx.config, ondemand.server_command(str(FAKE)),
-                                   fx.models_dir, fx.log_dir, backend_port=free_port())
-
         def check(error, stream_error):
+            manager = self.new_manager()
             with patch.object(subprocess, "Popen") as launch, patch.object(manager.jobs, "add"), \
                     patch.object(ondemand, "_healthy", side_effect=error), patch("sys.stderr") as stderr:
                 child = launch.return_value
@@ -199,12 +196,12 @@ class InterruptedStartup(unittest.TestCase):
                 child.terminate.assert_called_once_with()
                 stderr.write.assert_called_once()
             self.assertEqual(manager.status(), [])
+            manager.shutdown()
 
         for stream_error in (OSError("disk full"), ValueError("closed stream")):
             for error in (KeyboardInterrupt(), RuntimeError("launch failed")):
                 with self.subTest(stream_error=type(stream_error), error=type(error)):
                     check(error, stream_error)
-        manager.shutdown()
 
     @staticmethod
     def stop_if_alive(proc):
