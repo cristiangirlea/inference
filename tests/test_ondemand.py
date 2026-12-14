@@ -12,6 +12,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 TESTS = Path(__file__).resolve().parent
 ROOT = TESTS.parent
@@ -105,6 +106,174 @@ class FrontDoorTest(unittest.TestCase):
 
     def proc(self, name):
         return self.manager.backends[name].proc
+
+
+class InterruptedStartup(unittest.TestCase):
+    def test_interrupted_arguments_leave_no_starting_entry(self):
+        fx = Fixture(self)
+        manager = ondemand.Manager(fx.config, ondemand.server_command(str(FAKE)),
+                                   fx.models_dir, fx.log_dir, backend_port=free_port(), start_timeout=10)
+        interruption = KeyboardInterrupt()
+        with patch.object(manager, "models_dir") as models:
+            models.__truediv__.side_effect = interruption
+            with self.assertRaises(KeyboardInterrupt) as caught:
+                manager.acquire("a")
+        self.assertIs(caught.exception, interruption)
+        self.assertEqual(manager.status(), [])
+        retry = manager.acquire("a")
+        self.addCleanup(self.stop_if_alive, retry.proc)
+        manager.release(retry)
+        manager.shutdown()
+        self.assertIsNotNone(retry.proc.poll())
+
+    def new_manager(self):
+        fx = Fixture(self)
+        return ondemand.Manager(fx.config, ondemand.server_command(str(FAKE)),
+                                fx.models_dir, fx.log_dir, backend_port=free_port())
+
+    def test_errors_before_a_child_is_available(self):
+        for error in (KeyboardInterrupt(), SystemExit(2), RuntimeError("launch failed")):
+            with self.subTest(error=type(error)), patch.object(subprocess, "Popen", side_effect=error):
+                manager = self.new_manager()
+                if isinstance(error, RuntimeError):
+                    with self.assertRaisesRegex(ondemand.OnDemandError, "launch failed") as caught:
+                        manager.acquire("a")
+                    self.assertEqual(caught.exception.status, 503)
+                else:
+                    with self.assertRaises(type(error)) as caught:
+                        manager.acquire("a")
+                    self.assertIs(caught.exception, error)
+                self.assertEqual(manager.status(), [])
+                manager.shutdown()
+
+    def test_log_errors_do_not_replace_the_startup_error(self):
+        def check(error, failed_operation):
+            manager = self.new_manager()
+            with patch("builtins.open") as opened, patch("sys.stderr") as stderr, \
+                    patch.object(subprocess, "Popen", side_effect=error):
+                log = opened.return_value
+                log.closed = False
+                log.close.side_effect = OSError("flush failed")
+                if failed_operation:
+                    getattr(stderr, failed_operation).side_effect = OSError("disk full")
+                if isinstance(error, KeyboardInterrupt):
+                    with self.assertRaises(KeyboardInterrupt) as caught:
+                        manager.acquire("a")
+                    self.assertIs(caught.exception, error)
+                else:
+                    with self.assertRaisesRegex(ondemand.OnDemandError, "launch failed") as caught:
+                        manager.acquire("a")
+                    self.assertEqual(caught.exception.status, 503)
+                log.close.assert_called_once_with()
+                self.assertTrue(stderr.write.called)
+                if failed_operation == "flush":
+                    self.assertTrue(stderr.flush.called)
+            self.assertEqual(manager.status(), [])
+            manager.shutdown()
+
+        for op in (None, "write", "flush"):
+            for error in (KeyboardInterrupt(), RuntimeError("launch failed")):
+                with self.subTest(operation=op, error=type(error)):
+                    check(error, op)
+
+    def test_stop_diagnostic_does_not_replace_the_startup_error(self):
+        def check(error, stream_error):
+            manager = self.new_manager()
+            with patch.object(subprocess, "Popen") as launch, patch.object(manager.jobs, "add"), \
+                    patch.object(ondemand, "_healthy", side_effect=error), patch("sys.stderr") as stderr:
+                child = launch.return_value
+                child.poll.return_value = None
+                child.terminate.side_effect = OSError("stop failed")
+                stderr.write.side_effect = stream_error
+                if isinstance(error, KeyboardInterrupt):
+                    with self.assertRaises(KeyboardInterrupt) as caught:
+                        manager.acquire("a")
+                    self.assertIs(caught.exception, error)
+                else:
+                    with self.assertRaisesRegex(ondemand.OnDemandError, "launch failed") as caught:
+                        manager.acquire("a")
+                    self.assertEqual(caught.exception.status, 503)
+                child.terminate.assert_called_once_with()
+                stderr.write.assert_called_once()
+            self.assertEqual(manager.status(), [])
+            manager.shutdown()
+
+        for stream_error in (OSError("disk full"), ValueError("closed stream")):
+            for error in (KeyboardInterrupt(), RuntimeError("launch failed")):
+                with self.subTest(stream_error=type(stream_error), error=type(error)):
+                    check(error, stream_error)
+
+    @staticmethod
+    def stop_if_alive(proc):
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(5)
+
+    def test_interrupt_stops_the_child_and_wakes_waiters(self):
+        for shutdown in (False, True):
+            with self.subTest(shutdown=shutdown):
+                self.check_interrupt(shutdown)
+
+    def check_interrupt(self, shutdown):
+        started = None
+        fx = Fixture(self)
+        manager = ondemand.Manager(fx.config, ondemand.server_command(str(FAKE)),
+                                   fx.models_dir, fx.log_dir, backend_port=free_port(), start_timeout=10)
+        interrupted = KeyboardInterrupt()
+        waiting = threading.Event()
+        finished = threading.Event()
+
+        def stop():
+            # Hold the condition until stop or shutdown waits for startup.
+            with manager.cond:
+                waiting.set()
+                if shutdown:
+                    manager.shutdown()
+                else:
+                    manager.stop("a")
+            finished.set()
+
+        waiter = threading.Thread(target=stop, daemon=True)
+        healthy = ondemand._healthy
+
+        def interrupt(port, timeout):
+            nonlocal started
+            started = manager.backends["a"]
+            self.addCleanup(self.stop_if_alive, started.proc)
+            # The child is listening, but the manager has not recorded readiness.
+            self.assertTrue(wait_for(lambda: healthy(port, timeout)))
+            waiter.start()
+            self.assertTrue(waiting.wait(5))
+            raise interrupted
+
+        def cleanup():
+            # A regression must leave neither a stuck shutdown nor a live child.
+            with manager.cond:
+                for b in list(manager.backends.values()):
+                    b.state = "stopping"
+                    manager._stop_unlocked(b)
+            if waiter.ident is not None:
+                waiter.join(5)
+
+        self.addCleanup(cleanup)
+        began = time.monotonic()
+        with patch.object(ondemand, "_healthy", interrupt):
+            with self.assertRaises(KeyboardInterrupt) as caught:
+                manager.acquire("a")
+        self.assertIs(caught.exception, interrupted)
+        self.assertTrue(finished.wait(5))
+        self.assertLess(time.monotonic() - began, 10)
+        self.assertEqual(manager.status(), [])
+        self.assertIsNotNone(started.proc.poll())
+        self.assertTrue(started.log.closed)
+        self.assertFalse(ondemand._port_in_use(started.port))
+        if not shutdown:
+            retry = manager.acquire("a")
+            self.addCleanup(self.stop_if_alive, retry.proc)
+            self.assertEqual(retry.state, "ready")
+            manager.release(retry)
+            manager.shutdown()
+            self.assertIsNotNone(retry.proc.poll())
 
 
 class StartOnDemand(FrontDoorTest):
