@@ -1,5 +1,11 @@
 # inference
 
+**Problem.** Keeping a local model loaded uses memory even when none of your tools are using it.
+
+**Who it’s for.** Developers running their own models for agents, evaluation, or experimentation.
+
+**When to use it.** Point compatible clients at one loopback endpoint. The launcher starts a configured model on request and unloads idle processes so they do not keep holding RAM or VRAM.
+
 Self-hosted model serving for [hrn](https://github.com/cristiangirlea/harness): the serving
 stack, model and quantization choices, and the measurements behind them. hrn reaches a model
 here through an OpenAI-compatible endpoint, so the harness never depends on how it is
@@ -7,9 +13,17 @@ served.
 
 [PLAN.md](PLAN.md) records the serving decisions and the measurements behind them.
 
+## Release status
+
+Run from a source checkout; there is no GitHub release yet. Bring your own
+`llama-server` executable and model files. The defaults below describe the Windows-oriented
+setup. For a Linux vLLM host, start with the [profile checklist](docs/vllm-profile.md).
+To check the launcher logic without loading models, run `python -B -m unittest discover -s tests`
+from the repository root.
+
 ## Running a model: on demand, stopped when idle
 
-`scripts/ondemand.py` is the one way a local model runs on this PC. It keeps a small front door
+`scripts/ondemand.py` starts local models on demand. It keeps a small front door
 on `http://127.0.0.1:8081` (where clients already point: the OpenAI-compatible `/v1` endpoints
 and the Anthropic-style `/v1/messages`). A request starts the model it names (`"model"` in the
 body, one of the names in [models.json](models.json)) with `llama-server`, waits until it is
