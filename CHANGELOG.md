@@ -23,4 +23,9 @@ All notable changes to this project are documented in this file. The format foll
 - `scripts/check_profile.py` checks chat, tool calls and embedding dimensions on independently
   configured endpoints and reports timings and failures.
 
+### Fixed
+
+- Interrupting an on-demand model start now stops the child process and lets waiting stop or
+  shutdown requests finish.
+
 [Unreleased]: https://github.com/cristiangirlea/inference/commits/main
