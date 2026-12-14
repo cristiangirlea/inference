@@ -1,5 +1,11 @@
 # inference
 
+**Problem.** Keeping a local model loaded uses memory even when none of your tools are using it.
+
+**Who it’s for.** Developers running their own models for agents, evaluation, or experimentation.
+
+**When to use it.** Point compatible clients at one loopback endpoint. The launcher starts a configured model on request and unloads idle processes so they do not keep holding RAM or VRAM.
+
 Self-hosted model serving for [hrn](https://github.com/cristiangirlea/harness): the serving
 stack, model and quantization choices, and the measurements behind them. hrn reaches a model
 here through an OpenAI-compatible endpoint, so the harness never depends on how it is
