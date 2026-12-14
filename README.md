@@ -7,9 +7,17 @@ served.
 
 [PLAN.md](PLAN.md) records the serving decisions and the measurements behind them.
 
+## Release status
+
+Run from a source checkout; there is no GitHub release yet. Bring your own
+`llama-server` executable and model files. The defaults below describe the Windows-oriented
+setup. For a Linux vLLM host, start with the [profile checklist](docs/vllm-profile.md).
+To check the launcher logic without loading models, run `python -B -m unittest discover -s tests`
+from the repository root.
+
 ## Running a model: on demand, stopped when idle
 
-`scripts/ondemand.py` is the one way a local model runs on this PC. It keeps a small front door
+`scripts/ondemand.py` starts local models on demand. It keeps a small front door
 on `http://127.0.0.1:8081` (where clients already point: the OpenAI-compatible `/v1` endpoints
 and the Anthropic-style `/v1/messages`). A request starts the model it names (`"model"` in the
 body, one of the names in [models.json](models.json)) with `llama-server`, waits until it is
