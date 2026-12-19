@@ -465,6 +465,53 @@ Considered, not chosen: a serving engine for Linux with ROCm and many users at o
 mixture-of-experts layers on the CPU (`--n-cpu-moe`) to fit 35B models in 20 GB; and a pod in the
 k3d cluster, which reaches the GPU only through WSL's DirectX bridge and loses the Vulkan speed.
 
+### Local models on real repository tasks (2026-12-09)
+
+How good are the local models' answers on real repository work, beyond the seven small
+`hrn-evals` tasks of 2026-10-01? Measured for issue #21 with three models on the 7900 XT,
+llama.cpp b13101 (Vulkan, `-dev Vulkan0`).
+
+Method:
+- Tasks: eight closed issues whose fix was merged, from public repositories:
+  `adanext-os` #169 and #86, `harness` #867, `jobpilot-core` #63, `php-python-ai-bridge` #216
+  and #198, `people-index` #9, `tidedesk-keyboard-share` #25. The merged pull request is the
+  reference answer.
+- Each model got the issue text and the files the fix touched, as they were before it, with one
+  fixed instruction (reply with a unified diff, then at most five sentences), through the
+  OpenAI-compatible chat endpoint at temperature 0 with `max_tokens` 12,000. Nothing else: no
+  repository access, no tools, one attempt.
+- Grading: a frontier model, through its CLI, graded the answers blind (model names hidden,
+  order shuffled per task) against the reference fix on a 0-3 rubric (3: merge
+  as is; 2: right approach with a real gap; 1: partly right but wrong in an important way;
+  0: unusable). Two grading rounds.
+
+The answers, grades and per-task outcomes are kept outside this repository by a maintainer's
+choice; this section records how they were produced, not what they were.
+
+Model files (SHA-256):
+
+| Model | File | SHA-256 |
+|---|---|---|
+| Qwen4-35B-A3B `Q4_K_M` | `Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf` | `3541f3a49fa532033534566924d059f408365636fb0bb7e43743e3a1868e972c` |
+| | `Qwen4-35B-A3B-Q4_K_M-00002-of-00003.gguf` | `5adee87dac6970b651dae0221d822f8ffbe99f3dbd49b9f654c750ae091a0634` |
+| | `Qwen4-35B-A3B-Q4_K_M-00003-of-00003.gguf` | `70d8ede707bb6c36bdd91c3d728b76378e61a991177cdcc7b65bee70dde5f5e7` |
+| Gemma 4 26B-A4B `Q4_0` | `gemma-4-26B-A4B-it-Q4_0.gguf` | `d208665ab1cd3a69f7a9a4bc59430e8448c8093d9b06334f566ac59d6d504a03` |
+| Qwen3.5-9B `Q4_K_M` | `Qwen3.5-9B-Q4_K_M.gguf` | `03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8` |
+
+Serving Qwen4-35B-A3B on the card (a serving measurement, from the `llama-server` logs of the run):
+
+| | |
+|---|---|
+| launch | `-ngl 99 -fa on -ctk q8_0 -ctv q8_0 --parallel 1 --jinja --n-cpu-moe 20` |
+| all expert layers on the card (`--n-cpu-moe 0`) | does not load: "unable to allocate Vulkan0 buffer" |
+| context, answering run | 32,768; model loaded in 21 s from disk |
+| context, later plan-stage trial | 65,536; loaded in 9 s with the files cached, 16.5 GiB dedicated VRAM in use (4.4 GiB before it, the desktop), shared memory unchanged at 1.2 GiB |
+| prompt processing, one request | 270-337 tokens/s on prompts of 1.7k-15k tokens (the first, cold request: 157 tokens/s) |
+| decode, one request | 30-36 tokens/s, about 33 |
+
+What it led to: a plan stage in hrn batches (`cristiangirlea/harness` #1024, merged), where one
+backend plans the change and writes its tests and another implements it.
+
 ## Phase 2: in the cluster
 
 A deployment for the local cluster in `infra` (GPU access, model files on a persistent
