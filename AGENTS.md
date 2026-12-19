@@ -2,9 +2,10 @@
 
 Self-hosted model serving for hrn (the owner's agent harness, `cristiangirlea/harness`): the
 serving stack, model and quantization choices, and the measurements behind them. hrn reaches a
-model here only through an OpenAI-compatible endpoint, so the harness never depends on how it is
-served. Today it is llama.cpp's `llama-server` (Vulkan) on the owner's Windows PC, started on
-demand and stopped when idle by `scripts/ondemand.py` (README, "Running a model").
+model here only through a standard HTTP API (the OpenAI-compatible `/v1` endpoints or the
+Anthropic-style `/v1/messages`), so the harness never depends on how it is served. Today it is
+llama.cpp's `llama-server` (Vulkan) on the owner's Windows PC, started on demand and stopped
+when idle by `scripts/ondemand.py` (README, "Running a model").
 
 `PLAN.md` is the work queue and the record: phases, hardware facts, every measured number and the
 choice it justified. Read the phase you are working on before changing anything.
