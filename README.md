@@ -8,8 +8,14 @@
 
 Self-hosted model serving for [hrn](https://github.com/cristiangirlea/harness): the serving
 stack, model and quantization choices, and the measurements behind them. hrn reaches a model
-here through an OpenAI-compatible endpoint, so the harness never depends on how it is
-served.
+here through a standard HTTP API, so the harness never depends on how it is served: the
+OpenAI-compatible `/v1` endpoints, and the Anthropic-style `POST /v1/messages` that hrn's `api`
+backend uses (`ANTHROPIC_BASE_URL=http://127.0.0.1:8081`). Both come from llama.cpp's
+`llama-server`; `/v1/messages` needs a recent build (b11321, the one PLAN.md measures with, has it).
+
+`llama-server` here checks no API key and listens on loopback only. A client that requires a key
+gets a dummy value, never a real one: nothing here needs it, and it would go to whatever listens
+on the port.
 
 [PLAN.md](PLAN.md) records the serving decisions and the measurements behind them.
 

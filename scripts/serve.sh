@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Serves the Phase 1 model on this PC with the settings measured in PLAN.md (Phase 1).
 # Expects llama.cpp's Windows Vulkan build unpacked in .bin/vulkan and the model in .models/
-# (both git-ignored). OpenAI-compatible endpoint: http://127.0.0.1:8081/v1
+# (both git-ignored); /v1/messages needs a recent build (b11321, the one PLAN.md measures with, has it).
+# Endpoints on http://127.0.0.1:8081: the OpenAI-compatible /v1 and the Anthropic-style
+# POST /v1/messages (hrn's api backend, ANTHROPIC_BASE_URL=http://127.0.0.1:8081).
+# No API key is checked: a client that requires one gets a dummy key, never a real one. Loopback only.
 # For everyday use, scripts/ondemand.py starts this same launch (models.json, gemma4-26b-a4b) on
 # demand and stops it when idle; this script is for measurements, on another port while the front
 # door holds 8081 (PORT=8085; 8082 is kv_slots.py's embedding server).
