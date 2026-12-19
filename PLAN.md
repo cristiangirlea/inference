@@ -478,12 +478,16 @@ Method:
   reference answer.
 - Each model got the issue text and the files the fix touched, as they were before it, with one
   fixed instruction (reply with a unified diff, then at most five sentences), through the
-  OpenAI-compatible chat endpoint at temperature 0 with `max_tokens` 12,000. Nothing else: no
-  repository access, no tools, one attempt.
+  OpenAI-compatible chat endpoint with `max_tokens` 12,000. Nothing else: no repository access,
+  no tools, one attempt. Sampling: temperature 0 for both Qwen models; Gemma 4 26B with its
+  recommended sampling (temperature 1.0, top_p 0.95, top_k 64).
 - Grading: a frontier model, through its CLI, graded the answers blind (model names hidden,
-  order shuffled per task) against the reference fix on a 0-3 rubric (3: merge
-  as is; 2: right approach with a real gap; 1: partly right but wrong in an important way;
-  0: unusable). Two grading rounds.
+  order shuffled per task) against the reference fix on a 0-3 rubric (3: merge as is or with
+  trivial edits; 2: right approach with a real gap; 1: partly right but wrong in an important
+  way; 0: unusable, empty or cut off), with one line of reason per answer.
+- Two grading rounds. Round 1 graded the three models as above. Round 2 graded Qwen4-35B-A3B
+  alone in three setups: the one-shot answer above, an agent run with tools in the repository,
+  and a plan-then-implement split.
 
 The answers, grades and per-task outcomes are kept outside this repository by a maintainer's
 choice; this section records how they were produced, not what they were.
@@ -498,19 +502,25 @@ Model files (SHA-256):
 | Gemma 4 26B-A4B `Q4_0` | `gemma-4-26B-A4B-it-Q4_0.gguf` | `d208665ab1cd3a69f7a9a4bc59430e8448c8093d9b06334f566ac59d6d504a03` |
 | Qwen3.5-9B `Q4_K_M` | `Qwen3.5-9B-Q4_K_M.gguf` | `03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8` |
 
-Serving Qwen4-35B-A3B on the card (a serving measurement, from the `llama-server` logs of the run):
+Launches, from the `llama-server` logs of the runs (VRAM is dedicated GPU memory in use, the
+desktop's share included). All three: `-ngl 99 -fa on -ctk q8_0 -ctv q8_0 --parallel 1 --jinja`,
+32,768 context, one request at a time.
 
-| | |
-|---|---|
-| launch | `-ngl 99 -fa on -ctk q8_0 -ctv q8_0 --parallel 1 --jinja --n-cpu-moe 20` |
-| all expert layers on the card (`--n-cpu-moe 0`) | does not load: "unable to allocate Vulkan0 buffer" |
-| context, answering run | 32,768; model loaded in 21 s from disk |
-| context, later plan-stage trial | 65,536; loaded in 9 s with the files cached, 16.5 GiB dedicated VRAM in use (4.4 GiB before it, the desktop), shared memory unchanged at 1.2 GiB |
-| prompt processing, one request | 270-337 tokens/s on prompts of 1.7k-15k tokens (the first, cold request: 157 tokens/s) |
-| decode, one request | 30-36 tokens/s, about 33 |
+| Model | CPU expert layers | Loaded in | VRAM before / loaded | Shared memory |
+|---|---|---|---|---|
+| Qwen4-35B-A3B | `--n-cpu-moe 20` (with 0 it does not load: "unable to allocate Vulkan0 buffer") | 21 s, from disk | not recorded | not recorded |
+| Gemma 4 26B-A4B | some, value not recorded | 6 s | 4.9 / 16.8 GiB | 1.3 GiB, unchanged |
+| Qwen3.5-9B | none | 5 s | 4.6 / 10.2 GiB | 1.3 GiB, unchanged |
 
-What it led to: a plan stage in hrn batches (`cristiangirlea/harness` #1024, merged), where one
-backend plans the change and writes its tests and another implements it.
+Qwen4-35B-A3B's speed on the card, as the issue asked (a serving measurement, not a quality
+result): prompt processing 270-337 tokens/s on prompts of 1.7k-15k tokens (the first, cold
+request: 157 tokens/s); decode 30-36 tokens/s, about 33, on one request. Its agent and
+plan-then-implement runs used the same flags except `-c 65536`, with the `--n-cpu-moe` value not
+recorded: loaded in 9 s with the files cached, VRAM 4.4 / 16.5 GiB, shared memory unchanged at
+1.2 GiB. Not measured: 4 requests at once (every run used `--parallel 1`).
+
+What it led to: a plan stage in hrn batches (`cristiangirlea/harness` #1024, done in PR #1026),
+where one backend plans the change and writes its tests and another implements it.
 
 ## Phase 2: in the cluster
 
