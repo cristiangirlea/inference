@@ -452,6 +452,49 @@ Not measured:
 
 Try again when the backend downloads work.
 
+### Foundry Local on the 7900 XT, tried again (2026-12-19)
+
+Foundry Local's CLI now installs (`winget install Microsoft.FoundryLocal`, 0.14.0; its runtime
+2.4.1), and the Python SDK `foundry-local-sdk` 2.5.0 (ONNX Runtime 1.32.0, GenAI 0.20.0) was set
+up again in a venv outside the repository, with its data, model cache and logs there too and
+`disable_nonessential_telemetry` set. The laptop is gone, so this PC is the only machine.
+
+| Backend | What happened |
+|---|---|
+| AMD GPU | refused again: "an allocator that is already registered". The CLI's daemon stops at startup when any backend fails, so the CLI cannot serve at all here, and it has no setting to skip one. |
+| WebGPU | now downloads (bundle `webgpu-ep-0.2.1`) and registers. Through the SDK, registering it alone (`download_and_register_eps(["WebGpuExecutionProvider"])`) works. |
+
+**Chat on WebGPU against llama.cpp on Vulkan, same model.** Qwen3.5-9B, the one model in both
+catalogs that the card runs:
+- Foundry Local: `qwen3.5-9b-generic-gpu:4` (ONNX, 7,144 MB, Apache-2.0), served by the SDK's web
+  service on a loopback port; loaded in 18-22 s, 13.0 GiB of dedicated VRAM in use once loaded
+  (the desktop's share included);
+- llama.cpp: `Qwen3.5-9B-Q4_K_M.gguf` (SHA-256 under "Local models on real repository tasks" below), b11321 Vulkan,
+  `models.json`'s `qwen35-9b` launch (`-dev Vulkan0 -ngl 99 -fa on -ctk q8_0 -ctv q8_0 --jinja -t 16
+  -c 98304 --parallel 4`) on another port; up in 3 s.
+- The tool: `scripts/throughput.py` on llama.cpp, and for both a stdlib script outside the
+  repository that sends the same prompt, `max_tokens` 256, temperature 0.8 and seed to
+  `/v1/chat/completions` (Foundry Local has no `/completion`): one warm-up, then three runs at each
+  level, total completion tokens over the wall time of all requests.
+- Conditions: the desktop and other sessions running, about 2 GB of RAM free; one server at a time,
+  each stopped when its run ended.
+
+| Concurrent requests | llama.cpp Vulkan, chat script | llama.cpp Vulkan, `throughput.py` | Foundry Local WebGPU |
+|---:|---:|---:|---:|
+| 1 | 80-82 tokens/s | 75 tokens/s | 35-45 tokens/s (two runs) |
+| 4 | 208-233 tokens/s in total | 224 tokens/s | crashed, both runs |
+| 8 | 203-223 tokens/s in total | 215 tokens/s | not reached |
+
+At 4 concurrent requests Foundry Local's WebGPU device failed (`ID3D12Device::CreateHeap` errors,
+then "CommandEncoder is already finished") and the process exited with a segmentation fault, in
+both runs. The two runtimes' 4-bit formats differ, so the single-request numbers compare setups as
+much as runtimes.
+
+**Chosen: still no role for Foundry Local.** On this card its one working GPU backend decodes at
+about half llama.cpp's single-request speed and does not survive concurrent requests, and its CLI
+does not start while the AMD backend fails. Not measured: the AMD backend with the integrated
+Radeon turned off (a system setting), and WebGPU with more RAM free.
+
 ### Starting models on demand (2026-12-10)
 
 On 2026-12-10 the PC ran out of commit memory: sessions had started `llama-server` by hand and
