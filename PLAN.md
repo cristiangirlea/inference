@@ -452,6 +452,63 @@ Not measured:
 
 Try again when the backend downloads work.
 
+### Foundry Local on the 7900 XT, tried again (2026-12-19)
+
+Foundry Local's CLI now installs (`winget install Microsoft.FoundryLocal`, 0.14.0; its runtime
+2.4.1). The Python SDK `foundry-local-sdk` 2.5.0 (ONNX Runtime 1.32.0, GenAI 0.20.0) was set up
+again in a venv outside the repository, with its data, model cache and logs there too. Non-essential
+telemetry was off (`disable_nonessential_telemetry`); its log says process info still uploads. The
+laptop is gone, so this PC is the only machine.
+
+| Backend | What happened |
+|---|---|
+| AMD GPU | refused again: "an allocator that is already registered". The CLI's daemon stops at startup when any backend fails ("startup failed at step sdk.eps"), so the CLI cannot serve here; its `config` keys (port, cache directory, idle timeout, log level) and `server start` options offer no way to skip one. |
+| WebGPU | now downloads (bundle `webgpu-ep-0.2.1`) and registers. Through the SDK, registering it alone (`download_and_register_eps(["WebGpuExecutionProvider"])`) works. |
+
+**Chat on WebGPU against llama.cpp on Vulkan, same model.** Qwen3.5-9B is in both catalogs (so are
+Qwen3.5-4B and gpt-oss-20b); the 9B was picked because `models.json` already serves it here.
+- Foundry Local: `qwen3.5-9b-generic-gpu:4` (Apache-2.0), ONNX with 4-bit weights
+  (`MatMulNBits`, 4 bits, block size 32, on all 249 weight matrices) and a 2.0 GB unquantized
+  embedding table; `text.onnx.data` SHA-256
+  `fe639179a1d5a750586804c9a51495ccffdbc8bceaa410d840199d5ad78d3449`. The SDK's defaults: context
+  262,144, its web service on a loopback port, no other settings. Loaded in 18-22 s; the card's
+  dedicated memory in use was 13.0 GiB after the load (no reading before it).
+- llama.cpp: `Qwen3.5-9B-Q4_K_M.gguf` (SHA-256 under "Local models on real repository tasks"
+  below), b11321 Vulkan, `models.json`'s `qwen35-9b` launch (`-dev Vulkan0 -ngl 99 -fa on -ctk q8_0
+  -ctv q8_0 --jinja -t 16 -c 98304 --parallel 4`) on another port; up in 3 s.
+- The tools: `scripts/throughput.py` on llama.cpp (one pass, `/completion` with `ignore_eos`), and
+  for both runtimes a stdlib script outside the repository that sends the same story prompt as a
+  chat message to `/v1/chat/completions` (Foundry Local has no `/completion`) with `max_tokens`
+  256, temperature 0.8 and a seed per request; it does not force 256 tokens, but every request
+  returned 256. It sends one warm-up, then three runs at each level, and divides the total
+  completion tokens by the wall time of all requests.
+- Conditions: the desktop and other sessions running, about 2 GB of RAM free and commit memory
+  nearly used up by other programs; no other model server on the card; one server at a time,
+  each stopped when its run ended.
+
+| Concurrent requests | llama.cpp Vulkan, chat script | llama.cpp Vulkan, `throughput.py` | Foundry Local WebGPU |
+|---:|---:|---:|---:|
+| 1 | 80-82 tokens/s | 75 tokens/s | 35-45 tokens/s (two runs) |
+| 4 | 208-233 tokens/s in total | 224 tokens/s | the process died, both runs |
+| 8 | 203-223 tokens/s in total | 215 tokens/s | not reached |
+
+At 4 concurrent requests Foundry Local's process died with a segmentation fault (exit code 139) in
+both runs. The first logged a WebGPU "CommandEncoder is already finished" error; the second logged
+`ID3D12Device::CreateHeap` out-of-memory errors first. With memory this short, that failure
+belongs to these conditions as much as to the runtime. Right after, llama.cpp's same launch no
+longer loaded either ("unable to allocate Vulkan0 buffer", with 6 GiB of the card in use), so prompt
+processing was not measured on either side.
+
+**Chosen: still no role for Foundry Local.** Chat: under the same conditions its one working GPU
+backend decoded at about half llama.cpp's single-request speed on the same model, and its CLI does
+not start while the AMD backend fails. Embeddings: the earlier reason ("while its GPU backends
+cannot be installed") no longer holds for WebGPU, but nothing measured here gives it an edge over
+llama-server. Not measured: prompt processing; concurrent requests with memory to spare; embeddings
+on WebGPU (`qwen3-embedding-0.6b-generic-gpu:1` is in the catalog); the VRAM a small model takes;
+the AMD backend with the integrated Radeon turned off (a system setting). What it cannot do here
+(no KV cache save or restore, no GGUF, none of our launch flags) is in the section of 2026-12-08
+above.
+
 ### Starting models on demand (2026-12-10)
 
 On 2026-12-10 the PC ran out of commit memory: sessions had started `llama-server` by hand and
