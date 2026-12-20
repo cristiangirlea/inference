@@ -7,6 +7,9 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Added
 
+- `scripts/ondemand.py` is a front door on `127.0.0.1:8081` that starts the model a request names
+  (`models.json`), stops it after 10 idle minutes and keeps one loaded at a time, with `serve`,
+  `start`, `stop` and `status` commands.
 - `scripts/serve.sh` can keep a prompt's KV cache on disk: set `SLOT_DIR` to a folder and the
   server saves and restores slots there (with `--swa-full`, which sliding-window models need to
   reuse a restored cache). `scripts/kv_slots.py` warms a prompt prefix into a slot, saves it, and
@@ -27,5 +30,10 @@ All notable changes to this project are documented in this file. The format foll
 
 - Interrupting an on-demand model start now stops the child process and lets waiting stop or
   shutdown requests finish.
+
+### Security
+
+- `scripts/serve.sh` refuses a `--host` argument: its server checks no API key, so it stays on
+  `127.0.0.1`.
 
 [Unreleased]: https://github.com/cristiangirlea/inference/commits/main
