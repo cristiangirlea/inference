@@ -23,6 +23,7 @@ import contextlib
 import http.client
 import http.server
 import json
+import math
 import os
 import re
 import signal
@@ -653,7 +654,7 @@ def _main(argv=None):
                         help="the front door's loopback port (ONDEMAND_PORT, default %(default)s)")
     parser.add_argument("--config", default=_env("ONDEMAND_CONFIG", str(ROOT / "models.json")))
     parser.add_argument("--idle-minutes", type=float,
-                        default=float(_env("ONDEMAND_IDLE_MINUTES", DEFAULT_IDLE_MINUTES)))
+                        default=_env("ONDEMAND_IDLE_MINUTES", DEFAULT_IDLE_MINUTES))
     parser.add_argument("--max-models", type=int, default=int(_env("ONDEMAND_MAX_MODELS", 1)))
     parser.add_argument("--llama-server", default=_env("LLAMA_SERVER", str(ROOT / ".bin" / "vulkan" / "llama-server.exe")))
     parser.add_argument("--models-dir", default=_env("MODELS_DIR", str(ROOT / ".models")))
@@ -670,13 +671,18 @@ def _main(argv=None):
     p.add_argument("model", nargs="?")
     sub.add_parser("status", help="what is loaded")
     args = parser.parse_args(argv)
-    if args.idle_minutes <= 0 or args.max_models < 1:
-        parser.error("--idle-minutes must be above 0 and --max-models at least 1")
+    idle_seconds = args.idle_minutes * 60
+    if not math.isfinite(idle_seconds) or idle_seconds <= 0:
+        parser.error("--idle-minutes must give a finite, positive number of seconds")
+    if not math.isfinite(args.start_timeout) or args.start_timeout <= 0:
+        parser.error("--start-timeout must be finite and above 0")
+    if args.max_models < 1:
+        parser.error("--max-models must be at least 1")
 
     if args.command == "serve":
         config = load_config(args.config)
         manager = Manager(config, server_command(args.llama_server), args.models_dir, args.log_dir,
-                          idle_seconds=args.idle_minutes * 60, max_models=args.max_models,
+                          idle_seconds=idle_seconds, max_models=args.max_models,
                           backend_port=args.backend_port, start_timeout=args.start_timeout)
         try:
             door = FrontDoor(manager, args.port, verbose=args.verbose)

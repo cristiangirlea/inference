@@ -644,6 +644,41 @@ class Config(unittest.TestCase):
         self.assertEqual((entry["file"], entry["args"]), (model, launch))
 
 
+class TimeoutOptions(unittest.TestCase):
+    def run_serve(self, *args, idle=""):
+        # A missing config stops even an unexpectedly accepted timeout before binding a port.
+        with tempfile.TemporaryDirectory() as tmp:
+            return subprocess.run(
+                [sys.executable, str(ROOT / "scripts" / "ondemand.py"), "--config",
+                 str(Path(tmp) / "missing.json"), *args, "serve"],
+                env={**os.environ, "ONDEMAND_IDLE_MINUTES": idle},
+                capture_output=True, text=True, timeout=10,
+            )
+
+    def test_invalid_timeouts_are_usage_errors(self):
+        for option, values in (("--idle-minutes", ("nan", "inf", "1e308", "0")),
+                               ("--start-timeout", ("nan", "inf", "0", "-1"))):
+            for value in values:
+                with self.subTest(option=option, value=value):
+                    result = self.run_serve(option, value)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn(option, result.stderr.split("error:")[-1])
+
+    def test_model_limit_still_requires_at_least_one(self):
+        result = self.run_serve("--max-models", "0")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("--max-models", result.stderr.split("error:")[-1])
+
+    def test_idle_environment_and_flag_precedence(self):
+        for value in ("nan", "invalid"):
+            with self.subTest(value=value):
+                result = self.run_serve(idle=value)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn("--idle-minutes", result.stderr.split("error:")[-1])
+        result = self.run_serve("--idle-minutes", "0.5", "--start-timeout", "0.2", idle="invalid")
+        self.assertIn("missing.json", result.stderr)
+
+
 class ControlCommand(unittest.TestCase):
     """`start`, `status` and `stop` as the owner and scripts run them, front door in the background."""
 
