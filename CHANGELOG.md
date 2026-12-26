@@ -30,6 +30,8 @@ All notable changes to this project are documented in this file. The format foll
 
 - Interrupting an on-demand model start now stops the child process and lets waiting stop or
   shutdown requests finish.
+- `scripts/ondemand.py` rejects idle and startup timeouts that are not positive and finite in
+  seconds. An explicit `--idle-minutes` now overrides a malformed `ONDEMAND_IDLE_MINUTES` value.
 
 ### Security
 
