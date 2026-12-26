@@ -48,11 +48,14 @@ python scripts/ondemand.py stop gpt-oss-20b   # stop one
 ```
 
 Settings, as flags before the command or in the environment: `--idle-minutes`
-(`ONDEMAND_IDLE_MINUTES`, default 10), `--max-models` (`ONDEMAND_MAX_MODELS`, default 1),
+(`ONDEMAND_IDLE_MINUTES`, default 10), `--start-timeout` (seconds to load, default 300),
+`--max-models` (`ONDEMAND_MAX_MODELS`, default 1),
 `--port` (`ONDEMAND_PORT`, 8081), `--config` (`ONDEMAND_CONFIG`, `models.json`),
 `--llama-server` (`LLAMA_SERVER`, `.bin/vulkan/llama-server.exe`), `--models-dir`
-(`MODELS_DIR`, `.models`), `--log-dir` (`ONDEMAND_LOG_DIR`, `.logs`: one log per model). The
-front door and every model it starts listen on loopback only, and it refuses requests from web
+(`MODELS_DIR`, `.models`), `--log-dir` (`ONDEMAND_LOG_DIR`, `.logs`: one log per model).
+Both timeouts must be positive and finite when expressed in seconds.
+
+The front door and every model it starts listen on loopback only, and it refuses requests from web
 pages (an `Origin`, `Sec-Fetch-Site` or `Host` that is not loopback). It stops only the `llama-server` processes it started; on Windows they
 end with it, however it ends.
 
